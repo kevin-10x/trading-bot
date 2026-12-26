@@ -128,12 +128,13 @@ export async function scanMarkets(
     symbol: string;
     market: "crypto" | "forex" | "stocks" | "commodities";
   }>,
-  config: Partial<SignalConfig> = {}
+  config: Partial<SignalConfig> = {},
+  timeframe: string = "1h"
 ): Promise<GeneratedSignal[]> {
   const signals: GeneratedSignal[] = [];
 
   for (const { symbol, market } of symbols) {
-    const signal = await generateSignal(symbol, market, "1h", config);
+    const signal = await generateSignal(symbol, market, timeframe, config);
     if (signal && signal.signal !== "HOLD" && signal.passedRiskCheck) {
       signals.push(signal);
     }

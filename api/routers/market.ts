@@ -3,6 +3,7 @@ import { createRouter, publicQuery } from "../middleware";
 import {
   fetchMarketData,
   getCurrentPrice,
+  getIntegrationStatus,
   SUPPORTED_SYMBOLS,
 } from "../services/market-data";
 import { calculateIndicators } from "../services/indicators";
@@ -71,4 +72,9 @@ export const marketRouter = createRouter({
       const indicators = calculateIndicators(data);
       return indicators;
     }),
+
+  // Read-only integration & live data readiness status (never exposes secret values)
+  integrationStatus: publicQuery.query(() => {
+    return getIntegrationStatus();
+  }),
 });

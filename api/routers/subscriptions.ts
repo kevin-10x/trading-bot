@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { createRouter, publicQuery } from "../middleware";
 
+export type PlanId = "free" | "starter" | "professional" | "enterprise";
+
 export interface SubscriptionPlan {
-  id: string;
+  id: PlanId;
   name: string;
   price: number;
   interval: "monthly" | "yearly";
@@ -11,36 +13,43 @@ export interface SubscriptionPlan {
     signalsPerDay: number;
     markets: number;
     backtestsPerDay: number;
-    aiAssistant: boolean;
     telegramAlerts: boolean;
     emailAlerts: boolean;
     portfolioTracking: boolean;
     advancedIndicators: boolean;
+    mt5Webhook: boolean;
   };
 }
 
-const PLANS: Record<string, SubscriptionPlan> = {
+interface SubscriptionRecord {
+  plan: PlanId;
+  status: "trial" | "active" | "cancelled";
+  trialEndsAt: string;
+  updatedAt: string;
+}
+
+const PLANS: Record<PlanId, SubscriptionPlan> = {
   free: {
     id: "free",
     name: "Free",
     price: 0,
     interval: "monthly",
     features: [
-      "5 AI signals per day",
+      "5 signals per day",
       "Crypto market only",
-      "Basic indicators",
-      "Email alerts",
-      "7-day signal history",
+      "Core technical indicators",
+      "In-app price alerts",
+      "Local watchlist persistence",
     ],
     limits: {
       signalsPerDay: 5,
-      markets: 1, // crypto only
+      markets: 1,
       backtestsPerDay: 1,
-      aiAssistant: false,
       telegramAlerts: false,
       emailAlerts: true,
       portfolioTracking: false,
       advancedIndicators: false,
+      mt5Webhook: false,
     },
   },
   starter: {
@@ -49,23 +58,22 @@ const PLANS: Record<string, SubscriptionPlan> = {
     price: 19,
     interval: "monthly",
     features: [
-      "50 AI signals per day",
-      "Crypto + Forex",
-      "All indicators",
-      "Email + Telegram alerts",
-      "30-day signal history",
-      "Basic backtesting",
-      "Portfolio tracking",
+      "50 signals per day",
+      "Crypto + Forex markets",
+      "All technical indicators",
+      "Email + Telegram alert hooks",
+      "Backtesting & trade log CSV",
+      "Paper trading portfolio",
     ],
     limits: {
       signalsPerDay: 50,
-      markets: 2, // crypto + forex
+      markets: 2,
       backtestsPerDay: 10,
-      aiAssistant: false,
       telegramAlerts: true,
       emailAlerts: true,
       portfolioTracking: true,
       advancedIndicators: false,
+      mt5Webhook: false,
     },
   },
   professional: {
@@ -74,24 +82,23 @@ const PLANS: Record<string, SubscriptionPlan> = {
     price: 49,
     interval: "monthly",
     features: [
-      "Unlimited AI signals",
+      "Unlimited signal scans",
       "All markets (Crypto, Forex, Stocks, Commodities)",
-      "Advanced indicators + AI explanations",
-      "Email + Telegram alerts",
-      "Unlimited signal history",
-      "Advanced backtesting",
-      "AI Trading Assistant",
-      "Priority support",
+      "ML + Technical Ensemble scoring",
+      "Auto-scanner & risk guardrails",
+      "Email + Telegram alert hooks",
+      "Full backtest charts & history",
+      "MetaTrader 5 webhook bridge",
     ],
     limits: {
       signalsPerDay: 999999,
-      markets: 4, // all markets
+      markets: 4,
       backtestsPerDay: 100,
-      aiAssistant: true,
       telegramAlerts: true,
       emailAlerts: true,
       portfolioTracking: true,
       advancedIndicators: true,
+      mt5Webhook: true,
     },
   },
   enterprise: {
@@ -101,57 +108,74 @@ const PLANS: Record<string, SubscriptionPlan> = {
     interval: "monthly",
     features: [
       "Everything in Professional",
-      "API access",
-      "Custom AI models",
-      "White-label options",
+      "Custom API & webhook integration",
+      "Multi-strategy tuning",
+      "White-label branding",
       "Dedicated support",
       "Team accounts (up to 10)",
-      "Advanced analytics",
     ],
     limits: {
       signalsPerDay: 999999,
       markets: 4,
       backtestsPerDay: 999999,
-      aiAssistant: true,
       telegramAlerts: true,
       emailAlerts: true,
       portfolioTracking: true,
       advancedIndicators: true,
+      mt5Webhook: true,
     },
   },
 };
 
-// Trial period: 30 days
 const TRIAL_DAYS = 30;
+const subscriptionsByUser = new Map<string, SubscriptionRecord>();
+
+function getOrCreateRecord(userId: string): SubscriptionRecord {
+  const existing = subscriptionsByUser.get(userId);
+  if (existing) return existing;
+
+  const trialEndDate = new Date();
+  trialEndDate.setDate(trialEndDate.getDate() + TRIAL_DAYS);
+  const record: SubscriptionRecord = {
+    plan: "professional",
+    status: "trial",
+    trialEndsAt: trialEndDate.toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  subscriptionsByUser.set(userId, record);
+  return record;
+}
 
 export const subscriptionsRouter = createRouter({
-  // Get all available plans
   plans: publicQuery.query(() => {
     return Object.values(PLANS);
   }),
 
-  // Get user's current subscription
   current: publicQuery
     .input(z.object({ userId: z.string().default("default") }))
-    .query(({ input: _input }) => {
-      // In production, query from database
-      // For now, return trial subscription
-      const trialEndDate = new Date();
-      trialEndDate.setDate(trialEndDate.getDate() + TRIAL_DAYS);
+    .query(({ input }) => {
+      const record = getOrCreateRecord(input.userId);
+      const plan = PLANS[record.plan];
+      const msRemaining = new Date(record.trialEndsAt).getTime() - Date.now();
+      const daysRemaining = Math.max(
+        0,
+        Math.ceil(msRemaining / (1000 * 60 * 60 * 24))
+      );
 
       return {
-        plan: "professional", // Full access during trial
-        status: "trial",
-        trialEndsAt: trialEndDate.toISOString(),
-        daysRemaining: TRIAL_DAYS,
-        features: PLANS.professional.features,
-        limits: PLANS.professional.limits,
-        isTrial: true,
-        canUpgrade: true,
+        plan: record.plan,
+        status: record.status,
+        trialEndsAt: record.trialEndsAt,
+        daysRemaining,
+        features: plan.features,
+        limits: plan.limits,
+        isTrial: record.status === "trial",
+        billingMode: "preview" as const,
+        canUpgrade: record.plan !== "enterprise",
+        updatedAt: record.updatedAt,
       };
     }),
 
-  // Check if user can perform an action
   checkLimit: publicQuery
     .input(
       z.object({
@@ -159,30 +183,68 @@ export const subscriptionsRouter = createRouter({
         action: z.enum([
           "signal",
           "backtest",
-          "ai_assistant",
           "telegram_alert",
           "advanced_indicator",
+          "mt5_webhook",
         ]),
       })
     )
-    .query(({ input: _input }) => {
-      // In production, check against actual usage in database
-      // During trial, allow everything
+    .query(({ input }) => {
+      const record = getOrCreateRecord(input.userId);
+      const plan = PLANS[record.plan];
+      const isTrial = record.status === "trial";
+
+      if (isTrial) {
+        return {
+          allowed: true,
+          remaining: 999999,
+          limit: 999999,
+          isTrial: true,
+        };
+      }
+
+      if (input.action === "telegram_alert") {
+        return {
+          allowed: plan.limits.telegramAlerts,
+          remaining: plan.limits.telegramAlerts ? 1 : 0,
+          limit: plan.limits.telegramAlerts ? 1 : 0,
+          isTrial: false,
+        };
+      }
+      if (input.action === "advanced_indicator") {
+        return {
+          allowed: plan.limits.advancedIndicators,
+          remaining: plan.limits.advancedIndicators ? 1 : 0,
+          limit: plan.limits.advancedIndicators ? 1 : 0,
+          isTrial: false,
+        };
+      }
+      if (input.action === "mt5_webhook") {
+        return {
+          allowed: plan.limits.mt5Webhook,
+          remaining: plan.limits.mt5Webhook ? 1 : 0,
+          limit: plan.limits.mt5Webhook ? 1 : 0,
+          isTrial: false,
+        };
+      }
+
+      const limit =
+        input.action === "signal"
+          ? plan.limits.signalsPerDay
+          : plan.limits.backtestsPerDay;
       return {
         allowed: true,
-        remaining: 999999,
-        limit: 999999,
-        isTrial: true,
+        remaining: limit,
+        limit,
+        isTrial: false,
       };
     }),
 
-  // Subscribe to a plan
   subscribe: publicQuery
     .input(
       z.object({
         userId: z.string().default("default"),
         planId: z.enum(["free", "starter", "professional", "enterprise"]),
-        paymentMethod: z.string().optional(), // "mpesa", "stripe", "paypal"
       })
     )
     .mutation(({ input }) => {
@@ -191,27 +253,41 @@ export const subscriptionsRouter = createRouter({
         throw new Error("Invalid plan");
       }
 
-      // In production, process payment here
-      // For now, return success
+      const existing = getOrCreateRecord(input.userId);
+      const updated: SubscriptionRecord = {
+        plan: input.planId,
+        status: "active",
+        trialEndsAt: existing.trialEndsAt,
+        updatedAt: new Date().toISOString(),
+      };
+      subscriptionsByUser.set(input.userId, updated);
+
       return {
         success: true,
         plan: input.planId,
-        status: "active",
+        status: "active" as const,
+        billingMode: "preview" as const,
         features: plan.features,
         limits: plan.limits,
-        message: `Successfully subscribed to ${plan.name} plan`,
+        message: `Switched preview session to ${plan.name} plan (no payment was charged).`,
       };
     }),
 
-  // Cancel subscription
   cancel: publicQuery
     .input(z.object({ userId: z.string().default("default") }))
-    .mutation(() => {
+    .mutation(({ input }) => {
+      const existing = getOrCreateRecord(input.userId);
+      const updated: SubscriptionRecord = {
+        ...existing,
+        status: "cancelled",
+        updatedAt: new Date().toISOString(),
+      };
+      subscriptionsByUser.set(input.userId, updated);
+
       return {
         success: true,
-        status: "cancelled",
-        message:
-          "Subscription will be cancelled at the end of the billing period",
+        status: "cancelled" as const,
+        message: "Preview subscription marked as cancelled.",
       };
     }),
 });

@@ -37,6 +37,7 @@ export const signalsRouter = createRouter({
         market: z
           .enum(["crypto", "forex", "stocks", "commodities"])
           .default("crypto"),
+        timeframe: z.string().default("1h"),
         minConfidence: z.number().min(0).max(100).optional(),
       })
     )
@@ -48,7 +49,8 @@ export const signalsRouter = createRouter({
 
       const signals = await scanMarkets(
         symbols,
-        input.minConfidence ? { minConfidence: input.minConfidence } : undefined
+        input.minConfidence ? { minConfidence: input.minConfidence } : undefined,
+        input.timeframe
       );
       return signals;
     }),

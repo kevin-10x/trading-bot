@@ -278,34 +278,237 @@ export async function fetchMarketData(
   }
 }
 
-// Get current price for a symbol
+export type PriceSource = "binance" | "yahoo" | "alphavantage" | "simulated";
+
+export interface CurrentPriceResult {
+  price: number;
+  change24h: number;
+  volume24h: number;
+  source: PriceSource;
+  isSimulated: boolean;
+  updatedAt: string;
+}
+
+const COMMODITY_YAHOO_MAP: Record<string, string> = {
+  GOLD: "GC=F",
+  SILVER: "SI=F",
+  OIL: "CL=F",
+  NATGAS: "NG=F",
+  COPPER: "HG=F",
+};
+
+function hasRealEnv(name: string): boolean {
+  const val = process.env[name]?.trim();
+  if (!val) return false;
+  if (/^(your[_-]|placeholder|example|changeme|xxx|<)/i.test(val)) return false;
+  if (name === "DATABASE_URL" && /username:password@host/i.test(val)) return false;
+  return true;
+}
+
+export function getIntegrationStatus() {
+  return [
+    {
+      id: "binance",
+      label: "Crypto Live Market Data",
+      provider: "Binance Public API",
+      configured: true,
+      mode: "live" as const,
+      envHint: "No key required",
+    },
+    {
+      id: "yahoo",
+      label: "Stocks & Commodities Quotes",
+      provider: "Yahoo Finance v8",
+      configured: true,
+      mode: "live" as const,
+      envHint: "No key required (fallback on rate-limit)",
+    },
+    {
+      id: "alphavantage",
+      label: "Forex Live Data",
+      provider: "Alpha Vantage",
+      configured: hasRealEnv("ALPHA_VANTAGE_API_KEY"),
+      mode: hasRealEnv("ALPHA_VANTAGE_API_KEY")
+        ? ("live" as const)
+        : ("fallback" as const),
+      envHint: "ALPHA_VANTAGE_API_KEY",
+    },
+    {
+      id: "groq",
+      label: "AI Sentiment Commentary",
+      provider: "Groq LLM",
+      configured: hasRealEnv("GROQ_API_KEY") && process.env.GROQ_API_KEY!.trim().startsWith("gsk_"),
+      mode: hasRealEnv("GROQ_API_KEY") && process.env.GROQ_API_KEY!.trim().startsWith("gsk_")
+        ? ("live" as const)
+        : ("fallback" as const),
+      envHint: "GROQ_API_KEY",
+    },
+    {
+      id: "mt5",
+      label: "MetaTrader 5 Webhook",
+      provider: "POST /api/mt5/webhook",
+      configured: hasRealEnv("MT5_WEBHOOK_SECRET"),
+      mode: hasRealEnv("MT5_WEBHOOK_SECRET")
+        ? ("live" as const)
+        : ("missing" as const),
+      envHint: "MT5_WEBHOOK_SECRET",
+    },
+    {
+      id: "smtp",
+      label: "Email Signal Alerts",
+      provider: "SMTP / Nodemailer",
+      configured: hasRealEnv("SMTP_USER") && hasRealEnv("SMTP_PASS"),
+      mode: hasRealEnv("SMTP_USER") && hasRealEnv("SMTP_PASS")
+        ? ("live" as const)
+        : ("missing" as const),
+      envHint: "SMTP_USER, SMTP_PASS",
+    },
+    {
+      id: "telegram",
+      label: "Telegram Bot Alerts",
+      provider: "Telegram Bot API",
+      configured: hasRealEnv("TELEGRAM_BOT_TOKEN"),
+      mode: hasRealEnv("TELEGRAM_BOT_TOKEN")
+        ? ("live" as const)
+        : ("missing" as const),
+      envHint: "TELEGRAM_BOT_TOKEN",
+    },
+    {
+      id: "database",
+      label: "Server Database Persistence",
+      provider: "MySQL / Drizzle ORM",
+      configured: hasRealEnv("DATABASE_URL"),
+      mode: hasRealEnv("DATABASE_URL")
+        ? ("live" as const)
+        : ("fallback" as const),
+      envHint: "DATABASE_URL",
+    },
+  ];
+}
+
+// Fetch live quote from Yahoo Finance chart metadata (stocks & commodities)
+async function fetchYahooQuote(symbol: string): Promise<CurrentPriceResult | null> {
+  try {
+    const response = await axios.get(
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}`,
+      {
+        params: { range: "2d", interval: "1d" },
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        },
+        timeout: 6000,
+      }
+    );
+    const meta = response.data?.chart?.result?.[0]?.meta;
+    const price = Number(meta?.regularMarketPrice);
+    if (!Number.isFinite(price) || price <= 0) return null;
+
+    const prevClose = Number(meta?.chartPreviousClose ?? meta?.previousClose);
+    const change24h =
+      Number.isFinite(prevClose) && prevClose > 0
+        ? ((price - prevClose) / prevClose) * 100
+        : 0;
+    const volume24h = Number(meta?.regularMarketVolume) || 0;
+
+    return {
+      price,
+      change24h,
+      volume24h,
+      source: "yahoo",
+      isSimulated: false,
+      updatedAt: new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Fetch live forex exchange rate from Alpha Vantage when key is configured
+async function fetchAlphaVantageQuote(
+  symbol: string
+): Promise<CurrentPriceResult | null> {
+  if (!hasRealEnv("ALPHA_VANTAGE_API_KEY")) return null;
+  const from = symbol.slice(0, 3).toUpperCase();
+  const to = symbol.slice(3, 6).toUpperCase();
+  if (from.length !== 3 || to.length !== 3) return null;
+
+  try {
+    const response = await axios.get("https://www.alphavantage.co/query", {
+      params: {
+        function: "CURRENCY_EXCHANGE_RATE",
+        from_currency: from,
+        to_currency: to,
+        apikey: process.env.ALPHA_VANTAGE_API_KEY!.trim(),
+      },
+      timeout: 6000,
+    });
+    const rateStr =
+      response.data?.["Realtime Currency Exchange Rate"]?.["5. Exchange Rate"];
+    const price = parseFloat(rateStr);
+    if (!Number.isFinite(price) || price <= 0) return null;
+
+    return {
+      price,
+      change24h: 0,
+      volume24h: 0,
+      source: "alphavantage",
+      isSimulated: false,
+      updatedAt: new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Get current price for a symbol with live source metadata
 export async function getCurrentPrice(
   symbol: string,
   market: "crypto" | "forex" | "stocks" | "commodities" = "crypto"
-): Promise<{ price: number; change24h: number; volume24h: number }> {
+): Promise<CurrentPriceResult> {
+  const upper = symbol.toUpperCase();
+
   if (market === "crypto") {
     try {
       const response = await axios.get(
         `https://api.binance.com/api/v3/ticker/24hr`,
-        { params: { symbol: symbol.toUpperCase() } }
+        { params: { symbol: upper }, timeout: 6000 }
       );
-      return {
-        price: parseFloat(response.data.lastPrice),
-        change24h: parseFloat(response.data.priceChangePercent),
-        volume24h: parseFloat(response.data.volume),
-      };
+      const price = parseFloat(response.data.lastPrice);
+      if (Number.isFinite(price) && price > 0) {
+        return {
+          price,
+          change24h: parseFloat(response.data.priceChangePercent) || 0,
+          volume24h: parseFloat(response.data.volume) || 0,
+          source: "binance",
+          isSimulated: false,
+          updatedAt: new Date().toISOString(),
+        };
+      }
     } catch {
-      return {
-        price: getMockPrice(symbol),
-        change24h: (Math.random() - 0.45) * 5,
-        volume24h: Math.random() * 1000000,
-      };
+      // Fall through to simulated price
     }
+  } else if (market === "stocks") {
+    const quote = await fetchYahooQuote(upper);
+    if (quote) return quote;
+  } else if (market === "commodities") {
+    const yahooSym = COMMODITY_YAHOO_MAP[upper] || upper;
+    const quote = await fetchYahooQuote(yahooSym);
+    if (quote) return quote;
+  } else if (market === "forex") {
+    const avQuote = await fetchAlphaVantageQuote(upper);
+    if (avQuote) return avQuote;
+    // Try Yahoo Finance FX pair symbol (e.g., EURUSD=X) as free live backup
+    const yahooFx = await fetchYahooQuote(`${upper}=X`);
+    if (yahooFx) return yahooFx;
   }
 
   return {
-    price: getMockPrice(symbol),
-    change24h: (Math.random() - 0.45) * 5,
-    volume24h: Math.random() * 1000000,
+    price: getMockPrice(upper),
+    change24h: Number(((Math.random() - 0.45) * 4).toFixed(2)),
+    volume24h: Math.round(Math.random() * 1000000),
+    source: "simulated",
+    isSimulated: true,
+    updatedAt: new Date().toISOString(),
   };
 }

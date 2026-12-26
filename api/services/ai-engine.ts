@@ -1,5 +1,4 @@
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const { SLR } = require("ml-regression");
+import { SLR } from "ml-regression";
 import {
   calculateIndicators,
   generateAIFeatures,

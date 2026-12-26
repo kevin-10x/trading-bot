@@ -1,10 +1,24 @@
+import { toast } from "sonner";
+import { Check, Info, Sparkles, XCircle } from "lucide-react";
 import { trpc } from "@/providers/trpc";
-import { Check, Crown, Zap, Building2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export default function Subscription() {
+  const utils = trpc.useUtils();
   const plansQuery = trpc.subscriptions.plans.useQuery();
-  const currentQuery = trpc.subscriptions.current.useQuery({ userId: "default" });
+  const currentQuery = trpc.subscriptions.current.useQuery({
+    userId: "default",
+  });
+
+  const cancelMutation = trpc.subscriptions.cancel.useMutation({
+    onSuccess: (res) => {
+      utils.subscriptions.current.invalidate();
+      toast.info(res.message);
+    },
+    onError: (err) => {
+      toast.error(`Failed to cancel: ${err.message}`);
+    },
+  });
 
   const plans = plansQuery.data || [];
   const current = currentQuery.data;
@@ -12,74 +26,79 @@ export default function Subscription() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="text-center">
-        <h1 className="text-3xl font-bold text-white">Choose Your Plan</h1>
-        <p className="text-gray-400 mt-2">
-          Start with a 30-day free trial. No credit card required.
+      <div className="text-center max-w-2xl mx-auto">
+        <h1 className="text-3xl font-bold text-white">Plans &amp; Packaging</h1>
+        <p className="text-gray-400 text-sm mt-2">
+          Tiered SaaS plans configured for crypto, forex, stocks, commodities, alerts, and MetaTrader 5 webhooks.
         </p>
-        {current?.isTrial && (
-          <div className="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-purple-500/20 border border-purple-500/30 rounded-full">
-            <Sparkles className="w-4 h-4 text-purple-400" />
-            <span className="text-sm text-purple-300">
-              Trial Active - {current.daysRemaining} days remaining
-            </span>
-          </div>
+        {current && (
+          <p className="mt-3 inline-flex items-center gap-2 text-xs text-blue-300 font-mono tabular-nums">
+            <Sparkles className="w-3.5 h-3.5" />
+            Current: {current.plan.toUpperCase()} · {current.status.toUpperCase()}
+            {current.isTrial ? ` (${current.daysRemaining}d trial remaining)` : ""}
+          </p>
         )}
       </div>
 
+      {/* Honest billing preview notice */}
+      <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 flex items-start gap-3 text-sm text-amber-200/90">
+        <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+        <p className="text-xs leading-relaxed">
+          <span className="font-semibold text-amber-300">
+            Preview Billing Mode:
+          </span>{" "}
+          Switching plans updates your active session limits locally on the server—no payment gateway (Stripe / PayPal / M-Pesa) is connected yet and no card is charged.
+        </p>
+      </div>
+
       {/* Plans Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {plans.map((plan) => (
           <PlanCard
             key={plan.id}
             plan={plan}
-            isCurrent={current?.plan === plan.id}
+            isCurrent={current?.plan === plan.id && current?.status !== "cancelled"}
             isTrial={current?.isTrial}
           />
         ))}
       </div>
 
-      {/* Trial Info */}
-      <div className="bg-gradient-to-r from-purple-600/20 to-blue-600/20 border border-purple-500/30 rounded-xl p-6 text-center">
-        <h3 className="text-xl font-semibold text-white mb-2">
-          Why upgrade after trial?
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-6">
-          <FeatureItem
-            icon={<Zap className="w-6 h-6 text-yellow-400" />}
-            title="Unlimited Signals"
-            description="Get AI-powered trading signals without limits"
-          />
-          <FeatureItem
-            icon={<Crown className="w-6 h-6 text-purple-400" />}
-            title="All Markets"
-            description="Access Crypto, Forex, Stocks, and Commodities"
-          />
-          <FeatureItem
-            icon={<Building2 className="w-6 h-6 text-blue-400" />}
-            title="AI Assistant"
-            description="Chat with our AI trading assistant 24/7"
-          />
+      {/* Cancel current active plan */}
+      {current && current.status !== "cancelled" && current.plan !== "free" && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            disabled={cancelMutation.isPending}
+            onClick={() => cancelMutation.mutate({ userId: "default" })}
+            className="inline-flex items-center gap-1.5 text-xs text-gray-400 hover:text-red-400 transition-colors"
+          >
+            <XCircle className="w-3.5 h-3.5" />
+            Cancel current preview plan
+          </button>
         </div>
-      </div>
+      )}
 
-      {/* FAQ */}
+      {/* SaaS Launch Checklist */}
       <div className="bg-[#111827] rounded-xl border border-gray-800 p-6">
-        <h3 className="text-lg font-semibold text-white mb-4">
-          Frequently Asked Questions
+        <h3 className="text-base font-semibold text-white mb-4">
+          Checklist to Accept Real Payments
         </h3>
-        <div className="space-y-4">
-          <FAQItem
-            question="What happens after my trial ends?"
-            answer="After 30 days, you'll be prompted to choose a paid plan. Your data will be preserved for 7 days to give you time to decide."
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+          <ChecklistItem
+            title="1. Persistent database & user accounts"
+            description="Configure DATABASE_URL (MySQL) or migrate user/subscription storage to a hosted database so plans survive restarts."
           />
-          <FAQItem
-            question="Can I cancel anytime?"
-            answer="Yes, you can cancel your subscription at any time. You'll continue to have access until the end of your billing period."
+          <ChecklistItem
+            title="2. Payment checkout & webhooks"
+            description="Connect Stripe, PayPal, or M-Pesa checkout and update subscription status only after verified webhook confirmation."
           />
-          <FAQItem
-            question="Is there a refund policy?"
-            answer="We offer a 7-day money-back guarantee on all paid plans."
+          <ChecklistItem
+            title="3. Live data & alert delivery"
+            description="Set ALPHA_VANTAGE_API_KEY for forex quotes, plus SMTP_USER/SMTP_PASS and TELEGRAM_BOT_TOKEN for outbound alerts."
+          />
+          <ChecklistItem
+            title="4. Legal & risk disclaimers"
+            description="Publish terms of service and clarify that signals and backtests are informational tools, not guaranteed financial advice."
           />
         </div>
       </div>
@@ -93,7 +112,7 @@ function PlanCard({
   isTrial,
 }: {
   plan: {
-    id: string;
+    id: "free" | "starter" | "professional" | "enterprise";
     name: string;
     price: number;
     features: string[];
@@ -103,8 +122,12 @@ function PlanCard({
 }) {
   const utils = trpc.useUtils();
   const subscribe = trpc.subscriptions.subscribe.useMutation({
-    onSuccess: () => {
+    onSuccess: (res) => {
       utils.subscriptions.current.invalidate();
+      toast.success(res.message);
+    },
+    onError: (err) => {
+      toast.error(`Plan update failed: ${err.message}`);
     },
   });
 
@@ -113,106 +136,78 @@ function PlanCard({
 
   return (
     <div
-      className={`relative bg-[#111827] rounded-xl border p-6 flex flex-col ${
-        isPopular
-          ? "border-purple-500/50 shadow-lg shadow-purple-500/10"
+      className={`bg-[#111827] rounded-xl border p-5 flex flex-col ${
+        isCurrent
+          ? "border-blue-500"
+          : isPopular
+          ? "border-blue-500/40"
           : "border-gray-800"
-      } ${isCurrent ? "ring-2 ring-blue-500" : ""}`}
+      }`}
     >
-      {/* Popular Badge */}
-      {isPopular && (
-        <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 bg-gradient-to-r from-purple-500 to-blue-500 rounded-full text-xs font-semibold text-white">
-          Most Popular
+      <div className="mb-5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-lg font-semibold text-white">{plan.name}</h3>
+          {isCurrent ? (
+            <span className="text-[11px] font-medium text-blue-400">
+              Current
+            </span>
+          ) : isPopular ? (
+            <span className="text-[11px] font-medium text-emerald-400">
+              Recommended
+            </span>
+          ) : null}
         </div>
-      )}
-
-      {/* Current Badge */}
-      {isCurrent && (
-        <div className="absolute -top-3 right-4 px-3 py-1 bg-blue-500 rounded-full text-xs font-semibold text-white">
-          Current
-        </div>
-      )}
-
-      {/* Plan Header */}
-      <div className="mb-6">
-        <h3 className="text-xl font-semibold text-white">{plan.name}</h3>
-        <div className="mt-2 flex items-baseline gap-1">
-          <span className="text-3xl font-bold text-white">
-            ${plan.price}
-          </span>
-          {!isFree && (
-            <span className="text-gray-400">/month</span>
-          )}
+        <div className="mt-2 flex items-baseline gap-1 font-mono tabular-nums">
+          <span className="text-3xl font-bold text-white">${plan.price}</span>
+          {!isFree && <span className="text-gray-500 text-xs">/month</span>}
         </div>
       </div>
 
-      {/* Features */}
-      <ul className="space-y-3 flex-1 mb-6">
+      <ul className="space-y-2.5 flex-1 mb-6">
         {plan.features.map((feature, i) => (
-          <li key={i} className="flex items-start gap-2 text-sm">
-            <Check className="w-4 h-4 text-green-400 mt-0.5 flex-shrink-0" />
-            <span className="text-gray-300">{feature}</span>
+          <li key={i} className="flex items-start gap-2 text-xs text-gray-300">
+            <Check className="w-3.5 h-3.5 text-emerald-400 mt-0.5 shrink-0" />
+            <span>{feature}</span>
           </li>
         ))}
       </ul>
 
-      {/* CTA Button */}
       <Button
         onClick={() =>
-          subscribe.mutate({ userId: "default", planId: plan.id as any })
+          subscribe.mutate({ userId: "default", planId: plan.id })
         }
-        disabled={isCurrent && !isTrial}
-        className={`w-full ${
-          isPopular
-            ? "bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500"
-            : isCurrent
-            ? "bg-gray-700 cursor-default"
-            : "bg-gray-800 hover:bg-gray-700"
+        disabled={(isCurrent && !isTrial) || subscribe.isPending}
+        className={`w-full whitespace-nowrap ${
+          isCurrent && !isTrial
+            ? "bg-gray-800 text-gray-400 cursor-default"
+            : isPopular
+            ? "bg-blue-600 hover:bg-blue-500 text-white"
+            : "bg-gray-800 hover:bg-gray-700 text-white"
         }`}
       >
         {isCurrent && !isTrial
-          ? "Current Plan"
+          ? "Active Plan"
           : isCurrent && isTrial
-          ? "Upgrade Now"
+          ? "Activate (Preview)"
           : isFree
-          ? "Get Started"
-          : "Subscribe"}
+          ? "Switch to Free"
+          : "Select (Preview)"}
       </Button>
     </div>
   );
 }
 
-function FeatureItem({
-  icon,
+function ChecklistItem({
   title,
   description,
 }: {
-  icon: React.ReactNode;
   title: string;
   description: string;
 }) {
   return (
-    <div className="flex flex-col items-center text-center">
-      <div className="w-12 h-12 bg-gray-800 rounded-lg flex items-center justify-center mb-3">
-        {icon}
-      </div>
-      <h4 className="text-white font-medium mb-1">{title}</h4>
-      <p className="text-sm text-gray-400">{description}</p>
-    </div>
-  );
-}
-
-function FAQItem({
-  question,
-  answer,
-}: {
-  question: string;
-  answer: string;
-}) {
-  return (
-    <div className="border-b border-gray-800 pb-4">
-      <h4 className="text-white font-medium mb-1">{question}</h4>
-      <p className="text-sm text-gray-400">{answer}</p>
+    <div className="p-4 rounded-lg bg-gray-900/60 border border-gray-800">
+      <p className="text-sm font-medium text-white">{title}</p>
+      <p className="text-xs text-gray-400 mt-1 leading-relaxed">{description}</p>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import axios from "axios";
 import type { OHLCV } from "./market-data";
 import type { IndicatorValues } from "./indicators";
@@ -21,6 +22,45 @@ interface CacheEntry {
 }
 
 const cache = new Map<string, CacheEntry>();
+
+// Track keys that failed auth (401/403) so we don't spam Groq or logs on every scan.
+// Automatically retries if GROQ_API_KEY changes in the environment.
+let disabledKeyFingerprint: string | null = null;
+let warnedInvalidFormat = false;
+let cooldownUntil = 0;
+
+function fingerprintKey(apiKey: string): string {
+  return createHash("sha256").update(apiKey).digest("hex");
+}
+
+function getUsableGroqKey(): string | null {
+  const raw = process.env.GROQ_API_KEY;
+  if (!raw) return null;
+  const apiKey = raw.trim();
+  if (
+    !apiKey ||
+    apiKey.length < 16 ||
+    /^(your[_-]|placeholder|example|changeme|xxx|<)/i.test(apiKey)
+  ) {
+    return null;
+  }
+  if (!apiKey.startsWith("gsk_")) {
+    if (!warnedInvalidFormat) {
+      warnedInvalidFormat = true;
+      console.warn(
+        "Groq LLM sentiment disabled: GROQ_API_KEY does not appear to be a valid Groq key. Falling back to technical sentiment."
+      );
+    }
+    return null;
+  }
+  if (disabledKeyFingerprint === fingerprintKey(apiKey)) {
+    return null;
+  }
+  if (Date.now() < cooldownUntil) {
+    return null;
+  }
+  return apiKey;
+}
 
 function getCacheKey(symbol: string, timeframe: string): string {
   return `${symbol}:${timeframe}`;
@@ -78,7 +118,7 @@ export async function getLLMSentiment(
   candles: OHLCV[],
   indicators: IndicatorValues
 ): Promise<LLMSentimentResult | null> {
-  const apiKey = process.env.GROQ_API_KEY;
+  const apiKey = getUsableGroqKey();
   if (!apiKey) {
     return null;
   }
@@ -162,7 +202,38 @@ Be data-driven. Base your analysis purely on the technical data provided. Do not
     setCache(cacheKey, result);
     return result;
   } catch (error) {
-    console.error("Groq LLM sentiment error:", error);
+    if (axios.isAxiosError(error)) {
+      const status = error.response?.status;
+      const apiMsg =
+        (error.response?.data as { error?: { message?: string } } | undefined)
+          ?.error?.message || error.message;
+
+      if (status === 401 || status === 403) {
+        disabledKeyFingerprint = fingerprintKey(apiKey);
+        console.warn(
+          `Groq LLM sentiment disabled (${status}): ${apiMsg}. Update GROQ_API_KEY to re-enable; falling back to technical sentiment.`
+        );
+        return null;
+      }
+
+      if (status === 429) {
+        cooldownUntil = Date.now() + 60_000;
+        console.warn(
+          `Groq LLM sentiment rate-limited (429): pausing requests for 60s.`
+        );
+        return null;
+      }
+
+      console.warn(
+        `Groq LLM sentiment unavailable${status ? ` (${status})` : ""}: ${apiMsg}`
+      );
+      return null;
+    }
+
+    console.warn(
+      "Groq LLM sentiment unavailable:",
+      error instanceof Error ? error.message : "Unknown error"
+    );
     return null;
   }
 }

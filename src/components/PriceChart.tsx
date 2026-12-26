@@ -5,6 +5,7 @@ interface PriceChartProps {
   market: "crypto" | "forex" | "stocks" | "commodities";
   signal?: "BUY" | "SELL" | "HOLD";
   timeframe?: string;
+  onTimeframeChange?: (timeframe: string) => void;
 }
 
 const TIMEFRAMES = ["1m", "15m", "1h", "4h", "1d"];
@@ -52,6 +53,7 @@ export default function PriceChart({
   market,
   signal,
   timeframe = "1h",
+  onTimeframeChange,
 }: PriceChartProps) {
   const uid = useId();
   // useId generates something like ":r0:" — sanitize it to a valid HTML id
@@ -59,7 +61,16 @@ export default function PriceChart({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetRef = useRef<unknown>(null);
-  const [activeTimeframe, setActiveTimeframe] = useState(timeframe);
+  const [internalTimeframe, setInternalTimeframe] = useState(timeframe);
+  const activeTimeframe = onTimeframeChange ? timeframe : internalTimeframe;
+
+  const handleTimeframe = (tf: string) => {
+    if (onTimeframeChange) {
+      onTimeframeChange(tf);
+    } else {
+      setInternalTimeframe(tf);
+    }
+  };
 
   useEffect(() => {
     // Clear any previous widget content
@@ -100,23 +111,23 @@ export default function PriceChart({
     };
   }, [symbol, market, activeTimeframe, containerId]);
 
-  const signalColor =
+  const signalTextClass =
     signal === "BUY"
-      ? { bg: "bg-green-500/20", text: "text-green-400", border: "border-green-500/40" }
+      ? "text-green-400"
       : signal === "SELL"
-      ? { bg: "bg-red-500/20", text: "text-red-400", border: "border-red-500/40" }
-      : { bg: "bg-yellow-500/20", text: "text-yellow-400", border: "border-yellow-500/40" };
+      ? "text-red-400"
+      : "text-amber-400";
 
   return (
     <div className="bg-[#111827] rounded-xl border border-gray-800 overflow-hidden">
       {/* Timeframe selector bar */}
-      <div className="flex items-center justify-between px-4 py-2 border-b border-gray-800">
+      <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-800">
         <div className="flex items-center gap-1">
           {TIMEFRAMES.map((tf) => (
             <button
               key={tf}
-              onClick={() => setActiveTimeframe(tf)}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all duration-150 ${
+              onClick={() => handleTimeframe(tf)}
+              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                 activeTimeframe === tf
                   ? "bg-blue-600 text-white"
                   : "text-gray-400 hover:text-gray-200 hover:bg-gray-800"
@@ -127,13 +138,13 @@ export default function PriceChart({
           ))}
         </div>
 
-        {/* Signal badge */}
+        {/* Unboxed signal metadata */}
         {signal && (
-          <span
-            className={`px-3 py-1 rounded-full text-xs font-bold border ${signalColor.bg} ${signalColor.text} ${signalColor.border}`}
-          >
-            {signal}
-          </span>
+          <div className="flex items-center gap-2 text-xs whitespace-nowrap">
+            <span className="text-gray-500">AI Bias</span>
+            <span aria-hidden="true" className="text-gray-700">·</span>
+            <span className={`font-semibold ${signalTextClass}`}>{signal}</span>
+          </div>
         )}
       </div>
 
@@ -141,7 +152,7 @@ export default function PriceChart({
       <div
         id={containerId}
         ref={containerRef}
-        style={{ height: "500px", width: "100%" }}
+        style={{ height: "480px", width: "100%" }}
       />
     </div>
   );

@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import type { GeneratedSignal } from "./signals";
 
 // Types for incoming MT5 EA signal payload
@@ -35,11 +36,31 @@ function generateId(): string {
 function detectMarket(
   symbol: string
 ): "crypto" | "forex" | "stocks" | "commodities" {
+  const upper = symbol.toUpperCase();
+  if (/^(GOLD|SILVER|OIL|NATGAS|COPPER|XAUUSD|XAGUSD)$/i.test(upper)) {
+    return "commodities";
+  }
   // Crypto: ends with USDT, BTC, or ETH
-  if (/USDT$|BTC$|ETH$/i.test(symbol)) return "crypto";
+  if (/USDT$|BTC$|ETH$/i.test(upper)) return "crypto";
   // Forex: exactly 6 alpha characters (e.g. EURUSD)
-  if (/^[A-Z]{6}$/i.test(symbol)) return "forex";
+  if (/^[A-Z]{6}$/i.test(upper)) return "forex";
   return "stocks";
+}
+
+function secretsMatch(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+export function isMT5SecretConfigured(): boolean {
+  const expected = process.env.MT5_WEBHOOK_SECRET?.trim();
+  if (!expected) return false;
+  if (/^(your[_-]|placeholder|example|changeme|xxx|<)/i.test(expected)) {
+    return false;
+  }
+  return true;
 }
 
 // Calculate risk/reward ratio string from entry, SL, TP
@@ -101,8 +122,8 @@ export async function receiveMT5Signal(
 ): Promise<MT5SignalResult> {
   const expectedSecret = process.env.MT5_WEBHOOK_SECRET;
 
-  // Validate secret
-  if (!expectedSecret || webhookSecret !== expectedSecret) {
+  // Validate secret using constant-time comparison
+  if (!expectedSecret || !secretsMatch(webhookSecret, expectedSecret)) {
     const result: MT5SignalResult = {
       id: generateId(),
       received: new Date(),
@@ -125,6 +146,25 @@ export async function receiveMT5Signal(
     status: "processed",
   };
 
+  pushSignal(result);
+  return result;
+}
+
+// Simulate an incoming MT5 signal locally so users can verify the pipeline before connecting MetaTrader 5
+export function simulateMT5Signal(payload: MT5Signal): MT5SignalResult {
+  const converted = convertToGeneratedSignal(payload);
+  const result: MT5SignalResult = {
+    id: generateId(),
+    received: new Date(),
+    signal: {
+      ...payload,
+      comment: payload.comment
+        ? `${payload.comment} (test)`
+        : "Test simulation",
+    },
+    converted,
+    status: "processed",
+  };
   pushSignal(result);
   return result;
 }
