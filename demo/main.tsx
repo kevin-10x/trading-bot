@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Activity, BarChart3, ChartNoAxesCombined, Eye, LockKeyhole, ShieldCheck, Wallet } from "lucide-react";
-import { SUPPORTED_SYMBOLS, formatPrice, type MarketType } from "../src/lib/symbols";
+import { SUPPORTED_SYMBOLS, formatPrice, type MarketType } from "./symbols";
 import "./style.css";
 
 const MARKETS: MarketType[] = ["crypto", "forex", "stocks", "commodities"];
