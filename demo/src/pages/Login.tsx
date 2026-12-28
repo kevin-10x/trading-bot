@@ -1,0 +1,3 @@
+import { Link } from 'react-router';
+import { Card,CardContent,CardHeader,CardTitle } from '@/components/ui/card';
+export default function Login(){return <div className="min-h-screen flex items-center justify-center bg-[#0a0e1a] text-white p-4"><Card className="w-full max-w-sm bg-[#111827] border-gray-800 text-white"><CardHeader><CardTitle>Public simulation</CardTitle></CardHeader><CardContent className="space-y-4"><p>Sign-in and account connections are disabled. No account is required to explore this browser-only demo.</p><Link className="block bg-blue-600 rounded-lg p-3 text-center" to="/">Open demo dashboard</Link></CardContent></Card></div>}

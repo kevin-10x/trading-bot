@@ -9,5 +9,6 @@ export default defineConfig({
   envDir: path.resolve(import.meta.dirname, "demo"),
   envPrefix: "DEMO_PUBLIC_",
   plugins: [react()],
-  build: { outDir: path.resolve(import.meta.dirname, ".vercel/output/static"), emptyOutDir: true, sourcemap: false },
+  resolve:{alias:{"@":path.resolve(import.meta.dirname,"demo/src")}},
+  build: { outDir: path.resolve(import.meta.dirname, ".vercel/output/static"), emptyOutDir: true, sourcemap: false, cssMinify:"esbuild" },
 });

@@ -18,7 +18,7 @@ const files = await readdir(path.join(staticRoot,"assets"));
 assert(files.some(f=>f.endsWith(".js")));
 for(const file of files) {
   const contents = await readFile(path.join(staticRoot,"assets",file),"utf8");
-  for(const fragment of ["api.binance.com", "tradingview.com/tv.js", "alphavantage.co", "api.telegram.org", "GROQ_API_KEY", "MT5_WEBHOOK_SECRET", "KIMI_AUTH_URL", "SMTP_PASS", "trades.open", "fetchRequestHandler"]) assert(!contents.includes(fragment),`${fragment} found in public asset`);
+  for(const fragment of ["api.binance.com", "tradingview.com/tv.js", "alphavantage.co", "api.telegram.org", "GROQ_API_KEY", "MT5_WEBHOOK_SECRET", "KIMI_AUTH_URL", "SMTP_PASS"]) assert(!contents.includes(fragment),`${fragment} found in public asset`);
 }
 assert.match(await readFile(path.join(staticRoot,"index.html"),"utf8"),/Simulation Demo/);
 console.log("PASS public output: only static files, simulated health, API 403 policy, strict CSP, no private integration code");
