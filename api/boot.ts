@@ -29,7 +29,8 @@ app.all("/api/*", (c) => c.json({ error: "Not Found" }, 404));
 
 export default app;
 
-if (env.isProduction) {
+// Vercel invokes the exported app; only standalone Node should bind a port.
+if (env.isProduction && process.env.VERCEL !== "1") {
   (async () => {
     const { serve } = await import("@hono/node-server");
     const { serveStaticFiles } = await import("./lib/vite");

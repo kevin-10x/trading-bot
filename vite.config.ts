@@ -110,5 +110,7 @@ export default defineConfig({
   build: {
     outDir: path.resolve(__dirname, "dist/public"),
     emptyOutDir: true,
+    // Preserve Tailwind v3 arbitrary-value handling under Vite 8.
+    cssMinify: "esbuild",
   },
 });
